@@ -472,7 +472,9 @@ async def student_schedule_edit_cb(
     callback: CallbackQuery,
     session: AsyncSession,
     settings: Settings,
+    state: FSMContext,
 ) -> None:
+    await state.clear()
     student_id = int(callback.data.split(":")[2])
     student = await get_student_by_id(session, student_id)
     if student is None:
@@ -483,7 +485,7 @@ async def student_schedule_edit_cb(
     lessons = await get_upcoming_lessons_for_student(session, student_id, limit=8)
     await callback.message.edit_text(
         f"✏️ <b>Редактирование расписания — {student.full_name}</b>\n\n"
-        "Выберите регулярное правило для удаления или конкретное занятие для переноса/отмены:",
+        "Выберите правило для редактирования или удаления либо конкретное занятие для переноса/отмены:",
         parse_mode="HTML",
         reply_markup=student_schedule_edit_kb(student_id, rules, lessons, settings.timezone),
     )
@@ -491,12 +493,13 @@ async def student_schedule_edit_cb(
 
 
 @router.callback_query(F.data.startswith("tut:rule:"))
-async def rule_card_cb(callback: CallbackQuery, session: AsyncSession) -> None:
+async def rule_card_cb(callback: CallbackQuery, session: AsyncSession, state: FSMContext) -> None:
+    await state.clear()
     _, _, rule_id_str, student_id_str = callback.data.split(":")
     rule_id = int(rule_id_str)
     student_id = int(student_id_str)
     rule = await session.get(ScheduleRule, rule_id)
-    if rule is None or not rule.is_active:
+    if rule is None or not rule.is_active or rule.student_id != student_id:
         await callback.answer("Правило не найдено", show_alert=True)
         return
 
@@ -513,7 +516,7 @@ async def rule_card_cb(callback: CallbackQuery, session: AsyncSession) -> None:
         f"🔁 <b>Регулярное правило</b>\n"
         f"📅 Периодичность: {desc}\n"
         f"🕒 Время: {rule.start_time} ({rule.duration_minutes} мин)\n\n"
-        "Вы можете разом перенести все будущие уроки по этому правилу или удалить его:",
+        "Изменить день или время будущих занятий либо удалить правило:",
         parse_mode="HTML",
         reply_markup=rule_card_kb(rule_id, student_id),
     )
@@ -526,11 +529,12 @@ async def rule_edit_start_cb(callback: CallbackQuery, session: AsyncSession, sta
     rule_id = int(rule_id_str)
     student_id = int(student_id_str)
     rule = await session.get(ScheduleRule, rule_id)
-    if rule is None or not rule.is_active:
+    if rule is None or not rule.is_active or rule.student_id != student_id:
         await callback.answer("Правило не найдено", show_alert=True)
         return
 
-    await state.update_data(rule_id=rule_id, student_id=student_id, new_weekdays=rule.weekdays)
+    await state.clear()
+    await state.update_data(rule_id=rule_id, student_id=student_id, new_weekdays=rule.weekdays, start_time=rule.start_time)
     if rule.recurrence_type in ("weekly", "biweekly"):
         await state.set_state(RuleEditFSM.picking_weekday)
         await callback.message.edit_text(
@@ -555,7 +559,7 @@ async def rule_edit_wd_pick(callback: CallbackQuery, state: FSMContext) -> None:
     await state.set_state(RuleEditFSM.entering_time)
     await callback.message.answer(
         f"Выбран день: <b>{WEEKDAY_SHORT_RU[int(wd)]}</b>.\n"
-        "Введите <b>новое время</b> начала в формате <code>ЧЧ:ММ</code> (например, <code>18:30</code>):",
+        "Введите время в формате <code>ЧЧ:ММ</code> или отправьте <code>-</code>, чтобы оставить текущее:",
         parse_mode="HTML",
         reply_markup=cancel_reply_kb(),
     )
@@ -566,7 +570,7 @@ async def rule_edit_wd_pick(callback: CallbackQuery, state: FSMContext) -> None:
 async def rule_edit_wd_keep(callback: CallbackQuery, state: FSMContext) -> None:
     await state.set_state(RuleEditFSM.entering_time)
     await callback.message.answer(
-        "Введите <b>новое время</b> начала в формате <code>ЧЧ:ММ</code> (например, <code>18:30</code>):",
+        "Введите время в формате <code>ЧЧ:ММ</code> или отправьте <code>-</code>, чтобы оставить текущее:",
         parse_mode="HTML",
         reply_markup=cancel_reply_kb(),
     )
@@ -580,18 +584,19 @@ async def rule_edit_time_save(
     session: AsyncSession,
     settings: Settings,
 ) -> None:
+    data = await state.get_data()
+    raw = (message.text or "").strip()
     try:
-        t_start = parse_hhmm(message.text or "")
+        t_start = parse_hhmm(data["start_time"] if raw == "-" else raw)
     except ValueError:
         await message.answer("Введите время в формате <code>ЧЧ:ММ</code>, например <code>18:00</code>:", parse_mode="HTML")
         return
 
-    data = await state.get_data()
     await state.clear()
 
     rule = await session.get(ScheduleRule, data["rule_id"])
     student_id: int = data["student_id"]
-    if rule is None or not rule.is_active:
+    if rule is None or not rule.is_active or rule.student_id != student_id:
         await message.answer("Правило не найдено.", reply_markup=tutor_main_menu())
         return
 
@@ -607,15 +612,21 @@ async def rule_edit_time_save(
     )
     await message.answer(
         f"✅ Правило обновлено! Новое время: <b>{new_time}</b>.\n"
-        f"Перенесено будущих занятий на ближайшие 6 месяцев: <b>{len(created)}</b>.",
+        f"Запланировано занятий на ближайшие 6 месяцев: <b>{len(created)}</b>.",
         parse_mode="HTML",
         reply_markup=tutor_main_menu(),
     )
+    await message.answer("Вернуться к расписанию ученика:", reply_markup=student_schedule_kb(student_id))
 
 
 @router.callback_query(F.data.startswith("tut:rule_del:"))
-async def delete_student_rule_confirm_cb(callback: CallbackQuery) -> None:
+async def delete_student_rule_confirm_cb(callback: CallbackQuery, session: AsyncSession, state: FSMContext) -> None:
     _, _, rule_id_str, student_id_str = callback.data.split(":")
+    rule = await session.get(ScheduleRule, int(rule_id_str))
+    if rule is None or not rule.is_active or rule.student_id != int(student_id_str):
+        await callback.answer("Правило не найдено", show_alert=True)
+        return
+    await state.clear()
     kb = InlineKeyboardMarkup(
         inline_keyboard=[
             [
@@ -624,7 +635,7 @@ async def delete_student_rule_confirm_cb(callback: CallbackQuery) -> None:
                     callback_data=f"tut:rule_del_ok:{rule_id_str}:{student_id_str}",
                 )
             ],
-            [InlineKeyboardButton(text="❌ Отмена", callback_data=f"tut:st_sched_edit:{student_id_str}")],
+            [InlineKeyboardButton(text="❌ Отмена", callback_data=f"tut:rule:{rule_id_str}:{student_id_str}")],
         ]
     )
     await callback.message.edit_text(
@@ -643,6 +654,10 @@ async def delete_student_rule_execute_cb(
     _, _, rule_id_str, student_id_str = callback.data.split(":")
     rule_id = int(rule_id_str)
     student_id = int(student_id_str)
+    rule = await session.get(ScheduleRule, rule_id)
+    if rule is None or not rule.is_active or rule.student_id != student_id:
+        await callback.answer("Правило не найдено или уже удалено", show_alert=True)
+        return
     cancelled_count = await deactivate_rule_and_future_lessons(session, rule_id)
     await session.flush()
 
@@ -652,7 +667,7 @@ async def delete_student_rule_execute_cb(
         lessons = await get_upcoming_lessons_for_student(session, student_id, limit=8)
         await callback.message.edit_text(
             f"✏️ <b>Редактирование расписания — {student.full_name}</b>\n\n"
-            "Выберите регулярное правило для удаления или конкретное занятие для переноса/отмены:",
+            "Выберите правило для редактирования или удаления либо конкретное занятие для переноса/отмены:",
             parse_mode="HTML",
             reply_markup=student_schedule_edit_kb(student_id, rules, lessons, settings.timezone),
         )

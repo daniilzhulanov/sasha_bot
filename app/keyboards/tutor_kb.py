@@ -329,7 +329,7 @@ def student_schedule_edit_kb(
 def rule_card_kb(rule_id: int, student_id: int) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
         inline_keyboard=[
-            [InlineKeyboardButton(text="📅 Перенести правило (день / время)", callback_data=f"tut:rule_edit:{rule_id}:{student_id}")],
+            [InlineKeyboardButton(text="✏️ Редактировать (день / время)", callback_data=f"tut:rule_edit:{rule_id}:{student_id}")],
             [InlineKeyboardButton(text="🗑 Удалить правило", callback_data=f"tut:rule_del:{rule_id}:{student_id}")],
             [InlineKeyboardButton(text="⬅️ Назад", callback_data=f"tut:st_sched_edit:{student_id}")],
         ]
