@@ -56,19 +56,23 @@ def student_card_kb(student: Student) -> InlineKeyboardMarkup:
             InlineKeyboardButton(text="⚖️ Баланс ±", callback_data=f"tut:st_adj:{student.id}"),
         ]
     )
+    rows.append([InlineKeyboardButton(text="⚙️ Доп. настройки", callback_data=f"tut:st_more:{student.id}")])
+    rows.append([InlineKeyboardButton(text="⬅️ К списку учеников", callback_data="tut:st_list")])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
 
+
+def student_more_settings_kb(student: Student) -> InlineKeyboardMarkup:
+    rows: list[list[InlineKeyboardButton]] = []
     if student.is_archived:
         rows.append([InlineKeyboardButton(text="♻️ Вернуть из архива", callback_data=f"tut:st_unarch:{student.id}")])
     else:
         rows.append([InlineKeyboardButton(text="🗄 В архив", callback_data=f"tut:st_arch:{student.id}")])
 
-    action_row: list[InlineKeyboardButton] = []
     if student.telegram_id:
-        action_row.append(InlineKeyboardButton(text="🔌 Отвязать TG", callback_data=f"tut:st_unlink:{student.id}"))
-    action_row.append(InlineKeyboardButton(text="🗑 Удалить", callback_data=f"tut:st_del:{student.id}"))
-    rows.append(action_row)
+        rows.append([InlineKeyboardButton(text="🔌 Отвязать TG", callback_data=f"tut:st_unlink:{student.id}")])
 
-    rows.append([InlineKeyboardButton(text="⬅️ К списку учеников", callback_data="tut:st_list")])
+    rows.append([InlineKeyboardButton(text="🗑 Удалить ученика", callback_data=f"tut:st_del:{student.id}")])
+    rows.append([InlineKeyboardButton(text="⬅️ К ученику", callback_data=f"tut:st:{student.id}")])
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
@@ -283,7 +287,22 @@ def duration_picker_kb() -> InlineKeyboardMarkup:
     )
 
 
-def student_rules_kb(student_id: int, rules: list[ScheduleRule]) -> InlineKeyboardMarkup:
+def student_schedule_kb(student_id: int) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [InlineKeyboardButton(text="➕ Добавить занятие", callback_data=f"sched_add:st:{student_id}")],
+            [InlineKeyboardButton(text="✏️ Редактирование расписания", callback_data=f"tut:st_sched_edit:{student_id}")],
+            [InlineKeyboardButton(text="⬅️ К ученику", callback_data=f"tut:st:{student_id}")],
+        ]
+    )
+
+
+def student_schedule_edit_kb(
+    student_id: int,
+    rules: list[ScheduleRule],
+    lessons: list[Lesson],
+    tutor_tz: str,
+) -> InlineKeyboardMarkup:
     rows: list[list[InlineKeyboardButton]] = []
     for rule in rules:
         if rule.recurrence_type == "weekly":
@@ -295,10 +314,20 @@ def student_rules_kb(student_id: int, rules: list[ScheduleRule]) -> InlineKeyboa
         else:
             desc = f"Каждые {rule.interval_days} дн. {rule.start_time}"
         rows.append(
-            [InlineKeyboardButton(text=f"🗑 Удалить: {desc}", callback_data=f"tut:rule_del:{rule.id}:{student_id}")]
+            [InlineKeyboardButton(text=f"🗑 Удалить правило: {desc}", callback_data=f"tut:rule_del:{rule.id}:{student_id}")]
         )
-    rows.append([InlineKeyboardButton(text="➕ Добавить занятие", callback_data=f"sched_add:st:{student_id}")])
-    rows.append([InlineKeyboardButton(text="⬅️ К ученику", callback_data=f"tut:st:{student_id}")])
+
+    for ls in lessons:
+        rows.append(
+            [
+                InlineKeyboardButton(
+                    text=f"✏️ {format_dt(ls.scheduled_at, tutor_tz)} (перенос / отмена)",
+                    callback_data=f"tut:lesson:{ls.id}",
+                )
+            ]
+        )
+
+    rows.append([InlineKeyboardButton(text="⬅️ Назад к расписанию", callback_data=f"tut:st_sched:{student_id}")])
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 

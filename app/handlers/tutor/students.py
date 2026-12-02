@@ -18,7 +18,14 @@ from app.database.repo import (
     list_students,
 )
 from app.keyboards.common import cancel_reply_kb, tutor_main_menu
-from app.keyboards.tutor_kb import student_card_kb, student_rules_kb, students_list_kb, timezone_picker_kb
+from app.keyboards.tutor_kb import (
+    student_card_kb,
+    student_more_settings_kb,
+    student_schedule_edit_kb,
+    student_schedule_kb,
+    students_list_kb,
+    timezone_picker_kb,
+)
 from app.services.billing import adjust_balance, format_lessons_word
 from app.utils.time import format_dt, format_tz_label
 
@@ -43,7 +50,19 @@ class AdjustBalanceFSM(StatesGroup):
 async def _render_student_card(bot: Bot, student: Student) -> str:
     me = await bot.get_me()
     invite_link = f"https://t.me/{me.username}?start=inv_{student.invite_token}"
-    tg_status = "✅ Подключён" if student.telegram_id else "⏳ Ещё не перешёл по ссылке"
+    if student.telegram_id:
+        tg_link = f'<a href="tg://user?id={student.telegram_id}">профиль</a>'
+        try:
+            chat = await bot.get_chat(student.telegram_id)
+            if chat.username:
+                tg_status = f"✅ @{chat.username} ({tg_link})"
+            else:
+                tg_status = f"✅ Подключён ({tg_link})"
+        except Exception:
+            tg_status = f"✅ Подключён ({tg_link})"
+    else:
+        tg_status = "⏳ Ещё не перешёл по ссылке"
+
     board_line = student.board_url or "не прикреплена"
     return (
         f"👤 <b>{student.full_name}</b>\n"
@@ -281,7 +300,44 @@ async def unarchive_student_cb(callback: CallbackQuery, session: AsyncSession, b
     await callback.answer("Ученик восстановлен")
 
 
+@router.callback_query(F.data.startswith("tut:st_more:"))
+async def student_more_settings_cb(callback: CallbackQuery, session: AsyncSession) -> None:
+    student_id = int(callback.data.split(":")[2])
+    student = await get_student_by_id(session, student_id)
+    if student is None:
+        await callback.answer("Ученик не найден", show_alert=True)
+        return
+    await callback.message.edit_text(
+        f"⚙️ <b>Доп. настройки — {student.full_name}</b>",
+        parse_mode="HTML",
+        reply_markup=student_more_settings_kb(student),
+    )
+    await callback.answer()
+
+
 @router.callback_query(F.data.startswith("tut:st_unlink:"))
+async def unlink_student_confirm_cb(callback: CallbackQuery, session: AsyncSession) -> None:
+    student_id = int(callback.data.split(":")[2])
+    student = await get_student_by_id(session, student_id)
+    if student is None:
+        await callback.answer("Ученик не найден", show_alert=True)
+        return
+    kb = InlineKeyboardMarkup(
+        inline_keyboard=[
+            [InlineKeyboardButton(text="🔌 Да, отвязать Telegram", callback_data=f"tut:st_unlink_ok:{student_id}")],
+            [InlineKeyboardButton(text="❌ Отмена", callback_data=f"tut:st_more:{student_id}")],
+        ]
+    )
+    await callback.message.edit_text(
+        f"⚠️ Отвязать Telegram от карточки ученика <b>{student.full_name}</b>?\n"
+        "После этого ученик сможет заново подключиться по инвайт-ссылке.",
+        parse_mode="HTML",
+        reply_markup=kb,
+    )
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("tut:st_unlink_ok:"))
 async def unlink_student_tg_cb(callback: CallbackQuery, session: AsyncSession, bot: Bot) -> None:
     student_id = int(callback.data.split(":")[2])
     student = await get_student_by_id(session, student_id)
@@ -294,7 +350,7 @@ async def unlink_student_tg_cb(callback: CallbackQuery, session: AsyncSession, b
     await callback.message.edit_text(
         text, parse_mode="HTML", disable_web_page_preview=True, reply_markup=student_card_kb(student)
     )
-    await callback.answer("Telegram отвязан — ученик может перейти по ссылке заново", show_alert=True)
+    await callback.answer("Telegram отвязан", show_alert=True)
 
 
 @router.callback_query(F.data.startswith("tut:st_del:"))
@@ -307,7 +363,7 @@ async def delete_student_confirm_cb(callback: CallbackQuery, session: AsyncSessi
     kb = InlineKeyboardMarkup(
         inline_keyboard=[
             [InlineKeyboardButton(text="🗑 Да, удалить навсегда", callback_data=f"tut:st_del_ok:{student_id}")],
-            [InlineKeyboardButton(text="❌ Отмена", callback_data=f"tut:st:{student_id}")],
+            [InlineKeyboardButton(text="❌ Отмена", callback_data=f"tut:st_more:{student_id}")],
         ]
     )
     await callback.message.edit_text(
@@ -365,6 +421,23 @@ async def student_history_cb(callback: CallbackQuery, session: AsyncSession, set
     await callback.answer()
 
 
+async def _render_student_schedule_text(
+    session: AsyncSession,
+    student_id: int,
+    student_name: str,
+    tz_name: str,
+) -> str:
+    lessons = await get_upcoming_lessons_for_student(session, student_id, limit=8)
+    lines = [f"📅 <b>Расписание — {student_name}</b>\n"]
+    if lessons:
+        lines.append("<b>Ближайшие занятия:</b>")
+        for ls in lessons:
+            lines.append(f"• {format_dt(ls.scheduled_at, tz_name)} ({ls.duration_minutes} мин)")
+    else:
+        lines.append("Ближайших занятий нет.")
+    return "\n".join(lines)
+
+
 @router.callback_query(F.data.startswith("tut:st_sched:"))
 async def student_schedule_rules_cb(
     callback: CallbackQuery,
@@ -377,27 +450,61 @@ async def student_schedule_rules_cb(
         await callback.answer("Ученик не найден", show_alert=True)
         return
 
+    text = await _render_student_schedule_text(session, student_id, student.full_name, settings.timezone)
+    await callback.message.edit_text(
+        text,
+        parse_mode="HTML",
+        reply_markup=student_schedule_kb(student_id),
+    )
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("tut:st_sched_edit:"))
+async def student_schedule_edit_cb(
+    callback: CallbackQuery,
+    session: AsyncSession,
+    settings: Settings,
+) -> None:
+    student_id = int(callback.data.split(":")[2])
+    student = await get_student_by_id(session, student_id)
+    if student is None:
+        await callback.answer("Ученик не найден", show_alert=True)
+        return
+
     rules = await get_student_rules(session, student_id)
     lessons = await get_upcoming_lessons_for_student(session, student_id, limit=8)
-
-    lines = [f"📅 <b>Расписание — {student.full_name}</b>\n"]
-    if lessons:
-        lines.append("<b>Ближайшие занятия:</b>")
-        for ls in lessons:
-            lines.append(f"• {format_dt(ls.scheduled_at, settings.timezone)} ({ls.duration_minutes} мин)")
-    else:
-        lines.append("Ближайших занятий нет.")
-
     await callback.message.edit_text(
-        "\n".join(lines),
+        f"✏️ <b>Редактирование расписания — {student.full_name}</b>\n\n"
+        "Выберите регулярное правило для удаления или конкретное занятие для переноса/отмены:",
         parse_mode="HTML",
-        reply_markup=student_rules_kb(student_id, rules),
+        reply_markup=student_schedule_edit_kb(student_id, rules, lessons, settings.timezone),
     )
     await callback.answer()
 
 
 @router.callback_query(F.data.startswith("tut:rule_del:"))
-async def delete_student_rule_cb(
+async def delete_student_rule_confirm_cb(callback: CallbackQuery) -> None:
+    _, _, rule_id_str, student_id_str = callback.data.split(":")
+    kb = InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text="🗑 Да, удалить правило",
+                    callback_data=f"tut:rule_del_ok:{rule_id_str}:{student_id_str}",
+                )
+            ],
+            [InlineKeyboardButton(text="❌ Отмена", callback_data=f"tut:st_sched_edit:{student_id_str}")],
+        ]
+    )
+    await callback.message.edit_text(
+        "⚠️ Удалить это регулярное правило? Все будущие запланированные по нему уроки будут отменены.",
+        reply_markup=kb,
+    )
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("tut:rule_del_ok:"))
+async def delete_student_rule_execute_cb(
     callback: CallbackQuery,
     session: AsyncSession,
     settings: Settings,
@@ -406,8 +513,17 @@ async def delete_student_rule_cb(
     rule_id = int(rule_id_str)
     student_id = int(student_id_str)
     cancelled_count = await deactivate_rule_and_future_lessons(session, rule_id)
+    await session.flush()
+
+    student = await get_student_by_id(session, student_id)
+    if student is not None:
+        rules = await get_student_rules(session, student_id)
+        lessons = await get_upcoming_lessons_for_student(session, student_id, limit=8)
+        await callback.message.edit_text(
+            f"✏️ <b>Редактирование расписания — {student.full_name}</b>\n\n"
+            "Выберите регулярное правило для удаления или конкретное занятие для переноса/отмены:",
+            parse_mode="HTML",
+            reply_markup=student_schedule_edit_kb(student_id, rules, lessons, settings.timezone),
+        )
     await callback.answer(f"Правило удалено (отменено будущих уроков: {cancelled_count})", show_alert=True)
-    # Refresh view
-    callback.data = f"tut:st_sched:{student_id}"
-    await student_schedule_rules_cb(callback, session, settings)
 
