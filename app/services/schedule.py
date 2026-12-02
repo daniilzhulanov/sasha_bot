@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database.models import Lesson, ScheduleRule, Student
 from app.services.billing import deduct_lesson
+from app.services.availability import ensure_available, student_vacations, is_paused
 from app.utils.time import parse_hhmm, to_utc_naive
 
 
@@ -47,6 +48,7 @@ async def generate_lessons_for_rule(
     rule: ScheduleRule,
     tutor_tz: str,
     horizon_days: int = 180,
+    check_conflicts: bool = False,
 ) -> list[Lesson]:
     """Generate upcoming planned lessons for an active schedule rule without duplicates."""
     if not rule.is_active:
@@ -70,14 +72,20 @@ async def generate_lessons_for_rule(
     existing_times = {row[0] for row in existing_result.all()}
 
     created: list[Lesson] = []
+    vacations = await student_vacations(session, rule.student_id)
     now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
     current = start_from
     while current <= end_at:
         if _rule_matches_date(rule, current):
             local_dt = datetime.combine(current, t_start)
             utc_dt = to_utc_naive(local_dt, tutor_tz)
+            if is_paused(vacations, utc_dt, tutor_tz):
+                current += timedelta(days=1)
+                continue
             # Only create future lessons (or today's lessons not yet in the past)
             if utc_dt >= now_utc - timedelta(minutes=5) and utc_dt not in existing_times:
+                if check_conflicts:
+                    await ensure_available(session, rule.student_id, utc_dt, rule.duration_minutes, tutor_tz)
                 lesson = Lesson(
                     student_id=rule.student_id,
                     rule_id=rule.id,
@@ -145,8 +153,10 @@ async def reschedule_lesson(
     student: Student,
     new_scheduled_at_utc: datetime,
     deduct: bool = False,
+    tutor_tz: str = "Europe/Moscow",
 ) -> Lesson:
     """Mark old lesson as rescheduled, optionally deduct, and create a new planned lesson."""
+    await ensure_available(session, lesson.student_id, new_scheduled_at_utc, lesson.duration_minutes, tutor_tz, lesson.id)
     lesson.status = "rescheduled"
     if deduct:
         await deduct_lesson(session, student, lesson, comment="Списание при переносе урока")
@@ -183,10 +193,10 @@ async def update_rule_and_regenerate(
     await session.execute(
         delete(Lesson).where(
             Lesson.rule_id == rule.id,
-            Lesson.status == "planned",
+            Lesson.status.in_(("planned", "paused")),
             Lesson.scheduled_at >= now_utc,
         )
     )
     await session.flush()
-    return await generate_lessons_for_rule(session, rule, tutor_tz, horizon_days=horizon_days)
+    return await generate_lessons_for_rule(session, rule, tutor_tz, horizon_days=horizon_days, check_conflicts=True)
 

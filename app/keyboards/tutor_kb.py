@@ -63,6 +63,7 @@ def student_card_kb(student: Student) -> InlineKeyboardMarkup:
 
 def student_more_settings_kb(student: Student) -> InlineKeyboardMarkup:
     rows: list[list[InlineKeyboardButton]] = []
+    rows.append([InlineKeyboardButton(text="📊 Статистика ученика", callback_data=f"tut:student_stats:{student.id}")])
     if student.is_archived:
         rows.append([InlineKeyboardButton(text="♻️ Вернуть из архива", callback_data=f"tut:st_unarch:{student.id}")])
     else:
@@ -361,7 +362,10 @@ def tutor_settings_kb(auto_pay_remind: bool) -> InlineKeyboardMarkup:
         inline_keyboard=[
             [InlineKeyboardButton(text="💳 Изменить реквизиты оплаты", callback_data="tut:set_pay_details")],
             [InlineKeyboardButton(text="⏰ Время напоминания до урока", callback_data="tut:set_remind_min")],
+            [InlineKeyboardButton(text="🌅 Время ежедневной сводки", callback_data="tut:set_summary_time")],
             [InlineKeyboardButton(text=toggle_label, callback_data="tut:toggle_auto_pay")],
+            [InlineKeyboardButton(text="🏖 Отпуск / каникулы", callback_data="tut:vacations")],
+            [InlineKeyboardButton(text="💾 Резервная копия базы", callback_data="tut:backup")],
         ]
     )
 

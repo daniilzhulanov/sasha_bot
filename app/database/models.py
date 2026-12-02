@@ -71,10 +71,11 @@ class Lesson(Base):
     duration_minutes: Mapped[int] = mapped_column(Integer, default=60, nullable=False)
     status: Mapped[str] = mapped_column(
         String(32), default="planned", nullable=False
-    )  # planned | completed | cancelled | rescheduled
+    )  # planned | paused | completed | cancelled | rescheduled
     topic: Mapped[Optional[str]] = mapped_column(String(300), nullable=True)
     custom_board_url: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
     student_reminded_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    payment_reminded_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
     tutor_reminded_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
     post_lesson_prompt_sent_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
     post_lesson_reminded_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
@@ -111,4 +112,21 @@ class TutorSettings(Base):
     reminder_minutes_before: Mapped[int] = mapped_column(Integer, default=60, nullable=False)
     post_lesson_remind_interval_minutes: Mapped[int] = mapped_column(Integer, default=120, nullable=False)
     auto_payment_reminder_enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    daily_summary_time: Mapped[str] = mapped_column(String(5), default="08:30", server_default="08:30", nullable=False)
+
+
+class Vacation(Base):
+    __tablename__ = "vacations"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    student_id: Mapped[Optional[int]] = mapped_column(ForeignKey("students.id", ondelete="CASCADE"), nullable=True)
+    start_date: Mapped[date] = mapped_column(Date, nullable=False)
+    end_date: Mapped[date] = mapped_column(Date, nullable=False)
+
+
+class DailySummaryDelivery(Base):
+    __tablename__ = "daily_summary_deliveries"
+
+    tutor_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
 

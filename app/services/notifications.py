@@ -2,19 +2,21 @@ from __future__ import annotations
 
 import logging
 from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 from aiogram import Bot
+from aiogram.types import BufferedInputFile
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import selectinload
 
 from app.config import Settings
-from app.database.models import Lesson, Student
+from app.database.models import Lesson, Student, DailySummaryDelivery
 from app.database.repo import get_or_create_tutor_settings
 from app.keyboards.tutor_kb import post_lesson_prompt_kb
 from app.services.billing import format_lessons_word
 from app.services.schedule import sync_all_active_rules
-from app.utils.time import format_dt, format_time
+from app.utils.time import format_dt, format_time, to_utc_naive, parse_hhmm
 
 logger = logging.getLogger(__name__)
 
@@ -83,6 +85,8 @@ async def run_notification_tick(
 
     async with session_factory() as session:
         tutor_cfg = await get_or_create_tutor_settings(session)
+        await send_day_before_payment_reminders(bot, session, tutor_cfg, now_utc)
+        await send_daily_summary(bot, session, settings, now_utc)
         remind_before = timedelta(minutes=tutor_cfg.reminder_minutes_before)
         remind_window_end = now_utc + remind_before + timedelta(seconds=30)
 
@@ -201,4 +205,63 @@ async def run_daily_schedule_sync(
         await session.commit()
         if created:
             logger.info("Daily schedule sync created %d lessons", created)
+
+
+async def send_day_before_payment_reminders(bot, session, tutor_cfg, now_utc):
+    if not tutor_cfg.auto_payment_reminder_enabled:
+        return
+    lessons = (await session.scalars(select(Lesson).options(selectinload(Lesson.student)).where(
+        Lesson.status == "planned", Lesson.scheduled_at > now_utc,
+        Lesson.scheduled_at <= now_utc + timedelta(hours=24),
+    ).order_by(Lesson.scheduled_at, Lesson.id))).all()
+    seen = set()
+    for lesson in lessons:
+        if lesson.student_id in seen:
+            continue
+        seen.add(lesson.student_id)
+        student = lesson.student
+        if student.is_archived or student.lesson_balance > 0 or lesson.payment_reminded_at is not None:
+            continue
+        sent = await send_payment_reminder_to_student(
+            bot, student, tutor_cfg.payment_details,
+            custom_prefix=(f"💳 Скоро наше занятие: {format_dt(lesson.scheduled_at, student.timezone)}. "
+                           "Пожалуйста, пополните баланс перед уроком, когда будет удобно."),
+        )
+        if sent:
+            lesson.payment_reminded_at = now_utc
+
+
+async def send_daily_summary(bot, session, settings, now_utc):
+    moscow = now_utc.replace(tzinfo=timezone.utc).astimezone(ZoneInfo("Europe/Moscow"))
+    cfg = await get_or_create_tutor_settings(session)
+    summary_time = parse_hhmm(cfg.daily_summary_time)
+    if (moscow.hour, moscow.minute) < (summary_time.hour, summary_time.minute):
+        return
+    day = moscow.date()
+    start = to_utc_naive(datetime.combine(day, datetime.min.time()), "Europe/Moscow")
+    lessons = (await session.scalars(select(Lesson).options(selectinload(Lesson.student)).where(
+        Lesson.status == "planned", Lesson.scheduled_at >= start,
+        Lesson.scheduled_at < start + timedelta(days=1),
+    ).order_by(Lesson.scheduled_at, Lesson.id))).all()
+    lines = [f"🌅 Расписание на {day:%d.%m.%Y} (МСК)"]
+    for lesson in lessons:
+        if not lesson.student.is_archived:
+            lines.append(f"{format_time(lesson.scheduled_at, 'Europe/Moscow')} — {lesson.student.full_name} "
+                         f"({lesson.duration_minutes} мин), баланс: {format_lessons_word(lesson.student.lesson_balance)}")
+    if len(lines) == 1:
+        lines.append("Сегодня занятий нет.")
+    text = "\n".join(lines)
+    for tutor_id in settings.tutor_ids:
+        if await session.get(DailySummaryDelivery, (tutor_id, day)):
+            continue
+        try:
+            if len(text) <= 4000:
+                await bot.send_message(tutor_id, text, parse_mode=None)
+            else:
+                await bot.send_document(tutor_id, BufferedInputFile(text.encode("utf-8"), filename="schedule.txt"), caption=lines[0])
+        except Exception as exc:
+            logger.warning("Failed daily summary to tutor %s: %s", tutor_id, exc)
+        else:
+            session.add(DailySummaryDelivery(tutor_id=tutor_id, day=day))
+            await session.flush()
 

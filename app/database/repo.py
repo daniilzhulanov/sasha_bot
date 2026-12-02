@@ -159,7 +159,7 @@ async def deactivate_rule_and_future_lessons(session: AsyncSession, rule_id: int
     now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
     stmt = select(Lesson).where(
         Lesson.rule_id == rule_id,
-        Lesson.status == "planned",
+        Lesson.status.in_(("planned", "paused")),
         Lesson.scheduled_at >= now_utc,
     )
     result = await session.execute(stmt)

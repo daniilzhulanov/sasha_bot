@@ -26,6 +26,7 @@ from app.keyboards.tutor_kb import (
     weekdays_picker_kb,
 )
 from app.services.billing import format_lessons_word
+from app.services.availability import ensure_available
 from app.services.notifications import notify_low_balance_if_needed
 from app.services.schedule import (
     cancel_lesson,
@@ -38,6 +39,7 @@ from app.utils.time import WEEKDAY_SHORT_RU, format_dt, from_utc_naive, parse_hh
 router = Router(name="tutor_schedule")
 
 STATUS_LABELS = {
+    "paused": "Каникулы",
     "planned": "Запланирован",
     "completed": "Проведён",
     "cancelled": "Отменён",
@@ -383,7 +385,7 @@ async def resched_time_msg(
     new_local = datetime.combine(new_date, t_start)
     new_utc = to_utc_naive(new_local, settings.timezone)
 
-    new_lesson = await reschedule_lesson(session, lesson, lesson.student, new_utc, deduct=deduct)
+    new_lesson = await reschedule_lesson(session, lesson, lesson.student, new_utc, deduct=deduct, tutor_tz=settings.timezone)
     if deduct:
         await notify_low_balance_if_needed(bot, session, lesson.student)
 
@@ -616,6 +618,7 @@ async def sched_add_finish(
         t_start = parse_hhmm(data["start_time"])
         chosen = date.fromisoformat(data["chosen_date"])
         utc_dt = to_utc_naive(datetime.combine(chosen, t_start), settings.timezone)
+        await ensure_available(session, student_id, utc_dt, duration, settings.timezone)
         lesson = Lesson(
             student_id=student_id,
             scheduled_at=utc_dt,
@@ -647,7 +650,7 @@ async def sched_add_finish(
             )
             session.add(rule)
             await session.flush()
-            created = await generate_lessons_for_rule(session, rule, settings.timezone, horizon_days=180)
+            created = await generate_lessons_for_rule(session, rule, settings.timezone, horizon_days=180, check_conflicts=True)
             total_created += len(created)
             summary_parts.append(f"{WEEKDAY_SHORT_RU[int(wd_str)]} в {time_str}")
 
@@ -673,7 +676,7 @@ async def sched_add_finish(
         )
         session.add(rule)
         await session.flush()
-        created = await generate_lessons_for_rule(session, rule, settings.timezone, horizon_days=180)
+        created = await generate_lessons_for_rule(session, rule, settings.timezone, horizon_days=180, check_conflicts=True)
         await callback.message.answer(
             f"✅ Регулярное правило создано! Запланировано занятий на ближайшие 6 месяцев: <b>{len(created)}</b>.",
             parse_mode="HTML",

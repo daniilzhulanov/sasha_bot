@@ -8,6 +8,8 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.config import Settings
 from app.database.repo import get_student_by_tg_id
+from app.services.availability import ScheduleUnavailable
+from app.keyboards.common import tutor_main_menu
 
 
 class DbAndRoleMiddleware(BaseMiddleware):
@@ -47,6 +49,22 @@ class DbAndRoleMiddleware(BaseMiddleware):
                 result = await handler(event, data)
                 await session.commit()
                 return result
+            except ScheduleUnavailable as exc:
+                await session.rollback()
+                state = data.get("state")
+                if state:
+                    await state.clear()
+                message = getattr(event, "message", None)
+                callback = getattr(event, "callback_query", None)
+                if callback:
+                    await callback.answer()
+                    message = callback.message
+                if message:
+                    await message.answer(
+                        f"⚠️ Изменения не сохранены.\n{exc}\nОткройте расписание и повторите действие.",
+                        parse_mode="HTML", reply_markup=tutor_main_menu(),
+                    )
+                return None
             except Exception:
                 await session.rollback()
                 raise
