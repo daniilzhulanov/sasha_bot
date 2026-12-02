@@ -3,7 +3,7 @@ from __future__ import annotations
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
 from app.database.models import Lesson, ScheduleRule, Student
-from app.utils.time import WEEKDAY_SHORT_RU, format_dt
+from app.utils.time import POPULAR_TIMEZONES, WEEKDAY_SHORT_RU, format_dt
 
 
 def students_list_kb(students: list[Student], show_archived: bool = False) -> InlineKeyboardMarkup:
@@ -53,6 +53,7 @@ def student_card_kb(student: Student) -> InlineKeyboardMarkup:
     rows.append(
         [
             InlineKeyboardButton(text="✏️ Доска", callback_data=f"tut:st_board:{student.id}"),
+            InlineKeyboardButton(text="🕐 Часовой пояс", callback_data=f"tut:st_tz:{student.id}"),
             InlineKeyboardButton(text="⚖️ Баланс ±", callback_data=f"tut:st_adj:{student.id}"),
         ]
     )
@@ -117,6 +118,18 @@ def stats_period_kb(active_period: str) -> InlineKeyboardMarkup:
         for key, label in periods
     ]
     return InlineKeyboardMarkup(inline_keyboard=[buttons])
+
+
+def timezone_picker_kb(prefix: str, cancel_cb: str = "tut:st_list") -> InlineKeyboardMarkup:
+    rows: list[list[InlineKeyboardButton]] = []
+    for i in range(0, len(POPULAR_TIMEZONES), 2):
+        row = []
+        for label, iana in POPULAR_TIMEZONES[i : i + 2]:
+            row.append(InlineKeyboardButton(text=label, callback_data=f"{prefix}:pick:{iana}"))
+        rows.append(row)
+    rows.append([InlineKeyboardButton(text="⌨️ Ввести вручную", callback_data=f"{prefix}:custom")])
+    rows.append([InlineKeyboardButton(text="❌ Отмена", callback_data=cancel_cb)])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
 def schedule_root_kb() -> InlineKeyboardMarkup:

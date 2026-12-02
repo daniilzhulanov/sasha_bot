@@ -13,6 +13,7 @@ from app.database.engine import Base, create_engine, create_session_factory
 from app.database.models import Lesson, ScheduleRule
 from app.database.repo import create_student, get_tutor_statistics
 from app.services.billing import add_payment, adjust_balance, format_lessons_word
+from app.utils.time import parse_timezone_input
 from app.services.schedule import (
     cancel_lesson,
     complete_lesson,
@@ -136,6 +137,13 @@ async def test_weekly_rule_generation_no_duplicates(session: AsyncSession) -> No
 
     created_second = await generate_lessons_for_rule(session, rule, "Europe/Moscow", horizon_days=10)
     assert len(created_second) == 0
+
+
+def test_parse_timezone_input() -> None:
+    assert parse_timezone_input("МСК") == "Europe/Moscow"
+    assert parse_timezone_input("МСК+2") == "Etc/GMT-5"
+    assert parse_timezone_input("UTC+4") == "Etc/GMT-4"
+    assert parse_timezone_input("Europe/Warsaw") == "Europe/Warsaw"
 
 
 def test_alembic_upgrade_head(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

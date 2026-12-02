@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from datetime import date, datetime, time, timezone
-from zoneinfo import ZoneInfo
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 WEEKDAY_SHORT_RU = ("Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс")
 MONTHS_RU = (
@@ -75,4 +75,60 @@ def parse_date_dmy(value: str) -> date:
         return candidate
     except ValueError as exc:
         raise ValueError("Expected DD.MM.YYYY or DD.MM") from exc
+
+
+POPULAR_TIMEZONES: list[tuple[str, str]] = [
+    ("МСК (UTC+3)", "Europe/Moscow"),
+    ("Минск (UTC+3)", "Europe/Minsk"),
+    ("Калининград (UTC+2)", "Europe/Kaliningrad"),
+    ("Варшава (UTC+1/+2)", "Europe/Warsaw"),
+    ("Самара (МСК+1)", "Europe/Samara"),
+    ("Екатеринбург (МСК+2)", "Asia/Yekaterinburg"),
+    ("Новосибирск (МСК+4)", "Asia/Novosibirsk"),
+    ("Владивосток (МСК+7)", "Asia/Vladivostok"),
+]
+
+
+def format_tz_label(tz_name: str) -> str:
+    for label, iana in POPULAR_TIMEZONES:
+        if iana == tz_name:
+            return label
+    return tz_name
+
+
+def parse_timezone_input(raw: str) -> str:
+    """Parse IANA timezone or MSK offset like 'МСК+2' / 'UTC+5' into a valid ZoneInfo key."""
+    text = raw.strip()
+    upper = text.upper().replace(" ", "")
+    if upper in ("МСК", "MSK"):
+        return "Europe/Moscow"
+
+    if upper.startswith(("МСК+", "МСК-", "MSK+", "MSK-")):
+        delta = int(upper[3:])
+        utc_offset = 3 + delta
+        if not -12 <= utc_offset <= 14:
+            raise ValueError("Invalid offset")
+        if utc_offset == 0:
+            return "UTC"
+        sign = "-" if utc_offset > 0 else "+"
+        iana = f"Etc/GMT{sign}{abs(utc_offset)}"
+        ZoneInfo(iana)
+        return iana
+
+    if upper.startswith(("UTC+", "UTC-")):
+        utc_offset = int(upper[3:])
+        if not -12 <= utc_offset <= 14:
+            raise ValueError("Invalid offset")
+        if utc_offset == 0:
+            return "UTC"
+        sign = "-" if utc_offset > 0 else "+"
+        iana = f"Etc/GMT{sign}{abs(utc_offset)}"
+        ZoneInfo(iana)
+        return iana
+
+    try:
+        ZoneInfo(text)
+        return text
+    except ZoneInfoNotFoundError as exc:
+        raise ValueError(f"Unknown timezone: {text}") from exc
 
