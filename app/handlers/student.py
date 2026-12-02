@@ -10,7 +10,8 @@ from app.database.models import Student
 from app.database.repo import get_student_transactions, get_upcoming_lessons_for_student
 from app.keyboards.student_kb import student_balance_kb, student_board_kb, student_history_kb
 from app.services.billing import format_lessons_word
-from app.utils.time import format_dt
+from app.utils.texts import CANCELLATION_RULES_TEXT
+from app.utils.time import format_dt, format_tz_label
 
 router = Router(name="student")
 
@@ -37,7 +38,11 @@ async def student_schedule(
         await message.answer("📅 У вас пока нет запланированных занятий.")
         return
 
-    lines = ["📅 <b>Ваши ближайшие занятия:</b>\n"]
+    tz_label = format_tz_label(st.timezone)
+    lines = [
+        "📅 <b>Ваши ближайшие занятия:</b>",
+        f"<i>Время указано в вашем часовом поясе: {tz_label}</i>\n",
+    ]
     for idx, lesson in enumerate(lessons, start=1):
         dt_str = format_dt(lesson.scheduled_at, st.timezone)
         line = f"{idx}. <b>{dt_str}</b> ({lesson.duration_minutes} мин)"
