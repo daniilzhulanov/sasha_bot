@@ -62,6 +62,12 @@ def student_card_kb(student: Student) -> InlineKeyboardMarkup:
     else:
         rows.append([InlineKeyboardButton(text="🗄 В архив", callback_data=f"tut:st_arch:{student.id}")])
 
+    action_row: list[InlineKeyboardButton] = []
+    if student.telegram_id:
+        action_row.append(InlineKeyboardButton(text="🔌 Отвязать TG", callback_data=f"tut:st_unlink:{student.id}"))
+    action_row.append(InlineKeyboardButton(text="🗑 Удалить", callback_data=f"tut:st_del:{student.id}"))
+    rows.append(action_row)
+
     rows.append([InlineKeyboardButton(text="⬅️ К списку учеников", callback_data="tut:st_list")])
     return InlineKeyboardMarkup(inline_keyboard=rows)
 

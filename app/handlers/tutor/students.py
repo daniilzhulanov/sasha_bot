@@ -281,6 +281,58 @@ async def unarchive_student_cb(callback: CallbackQuery, session: AsyncSession, b
     await callback.answer("Ученик восстановлен")
 
 
+@router.callback_query(F.data.startswith("tut:st_unlink:"))
+async def unlink_student_tg_cb(callback: CallbackQuery, session: AsyncSession, bot: Bot) -> None:
+    student_id = int(callback.data.split(":")[2])
+    student = await get_student_by_id(session, student_id)
+    if student is None:
+        await callback.answer("Ученик не найден", show_alert=True)
+        return
+    student.telegram_id = None
+    await session.flush()
+    text = await _render_student_card(bot, student)
+    await callback.message.edit_text(
+        text, parse_mode="HTML", disable_web_page_preview=True, reply_markup=student_card_kb(student)
+    )
+    await callback.answer("Telegram отвязан — ученик может перейти по ссылке заново", show_alert=True)
+
+
+@router.callback_query(F.data.startswith("tut:st_del:"))
+async def delete_student_confirm_cb(callback: CallbackQuery, session: AsyncSession) -> None:
+    student_id = int(callback.data.split(":")[2])
+    student = await get_student_by_id(session, student_id)
+    if student is None:
+        await callback.answer("Ученик не найден", show_alert=True)
+        return
+    kb = InlineKeyboardMarkup(
+        inline_keyboard=[
+            [InlineKeyboardButton(text="🗑 Да, удалить навсегда", callback_data=f"tut:st_del_ok:{student_id}")],
+            [InlineKeyboardButton(text="❌ Отмена", callback_data=f"tut:st:{student_id}")],
+        ]
+    )
+    await callback.message.edit_text(
+        f"⚠️ Вы уверены, что хотите <b>полностью удалить</b> ученика <b>{student.full_name}</b> "
+        "вместе с его расписанием и историей?",
+        parse_mode="HTML",
+        reply_markup=kb,
+    )
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("tut:st_del_ok:"))
+async def delete_student_execute_cb(callback: CallbackQuery, session: AsyncSession) -> None:
+    student_id = int(callback.data.split(":")[2])
+    student = await get_student_by_id(session, student_id)
+    if student is not None:
+        await session.delete(student)
+        await session.flush()
+    students = await list_students(session, archived=False)
+    await callback.message.edit_text(
+        "👥 <b>Ваши ученики:</b>", parse_mode="HTML", reply_markup=students_list_kb(students, show_archived=False)
+    )
+    await callback.answer("Ученик удалён")
+
+
 @router.callback_query(F.data.startswith("tut:st_hist:"))
 async def student_history_cb(callback: CallbackQuery, session: AsyncSession, settings: Settings) -> None:
     student_id = int(callback.data.split(":")[2])
