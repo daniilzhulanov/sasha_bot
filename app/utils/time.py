@@ -78,14 +78,19 @@ def parse_date_dmy(value: str) -> date:
 
 
 POPULAR_TIMEZONES: list[tuple[str, str]] = [
-    ("МСК (UTC+3)", "Europe/Moscow"),
-    ("Минск (UTC+3)", "Europe/Minsk"),
-    ("Калининград (UTC+2)", "Europe/Kaliningrad"),
-    ("Варшава (UTC+1/+2)", "Europe/Warsaw"),
-    ("Самара (МСК+1)", "Europe/Samara"),
-    ("Екатеринбург (МСК+2)", "Asia/Yekaterinburg"),
-    ("Новосибирск (МСК+4)", "Asia/Novosibirsk"),
-    ("Владивосток (МСК+7)", "Asia/Vladivostok"),
+    ("МСК -3", "UTC"),
+    ("МСК -2", "Etc/GMT-1"),
+    ("МСК -1", "Etc/GMT-2"),
+    ("МСК (0)", "Europe/Moscow"),
+    ("МСК +1", "Etc/GMT-4"),
+    ("МСК +2", "Etc/GMT-5"),
+    ("МСК +3", "Etc/GMT-6"),
+    ("МСК +4", "Etc/GMT-7"),
+    ("МСК +5", "Etc/GMT-8"),
+    ("МСК +6", "Etc/GMT-9"),
+    ("МСК +7", "Etc/GMT-10"),
+    ("МСК +8", "Etc/GMT-11"),
+    ("МСК +9", "Etc/GMT-12"),
 ]
 
 

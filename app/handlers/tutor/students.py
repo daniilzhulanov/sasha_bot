@@ -20,7 +20,7 @@ from app.database.repo import (
 from app.keyboards.common import cancel_reply_kb, tutor_main_menu
 from app.keyboards.tutor_kb import student_card_kb, student_rules_kb, students_list_kb, timezone_picker_kb
 from app.services.billing import adjust_balance, format_lessons_word
-from app.utils.time import format_dt, format_tz_label, parse_timezone_input
+from app.utils.time import format_dt, format_tz_label
 
 router = Router(name="tutor_students")
 
@@ -33,10 +33,6 @@ class AddStudentFSM(StatesGroup):
 
 class EditBoardFSM(StatesGroup):
     board_url = State()
-
-
-class EditTimezoneFSM(StatesGroup):
-    timezone = State()
 
 
 class AdjustBalanceFSM(StatesGroup):
@@ -169,123 +165,6 @@ async def add_student_tz_pick(
         card_text, parse_mode="HTML", disable_web_page_preview=True, reply_markup=student_card_kb(student)
     )
     await callback.answer()
-
-
-@router.callback_query(AddStudentFSM.timezone, F.data == "add_tz:custom")
-async def add_student_tz_custom(callback: CallbackQuery) -> None:
-    await callback.message.answer(
-        "Введите часовой пояс (например, <code>МСК+3</code>, <code>UTC+5</code> или <code>Asia/Almaty</code>):",
-        parse_mode="HTML",
-        reply_markup=cancel_reply_kb(),
-    )
-    await callback.answer()
-
-
-@router.message(AddStudentFSM.timezone)
-async def add_student_tz_msg(
-    message: Message,
-    state: FSMContext,
-    session: AsyncSession,
-    bot: Bot,
-) -> None:
-    try:
-        tz_name = parse_timezone_input(message.text or "")
-    except ValueError:
-        await message.answer(
-            "Не удалось распознать часовой пояс. Попробуйте <code>МСК+2</code>, <code>UTC+5</code> или <code>Europe/Minsk</code>:",
-            parse_mode="HTML",
-        )
-        return
-
-    data = await state.get_data()
-    await state.clear()
-
-    student = await create_student(
-        session=session,
-        full_name=data["full_name"],
-        board_url=data.get("board_url"),
-        timezone_name=tz_name,
-    )
-    card_text = await _render_student_card(bot, student)
-    await message.answer("✅ Ученик добавлен!", reply_markup=tutor_main_menu())
-    await message.answer(
-        card_text, parse_mode="HTML", disable_web_page_preview=True, reply_markup=student_card_kb(student)
-    )
-
-
-@router.callback_query(F.data.startswith("tut:st_tz:"))
-async def edit_tz_start(callback: CallbackQuery, state: FSMContext) -> None:
-    student_id = int(callback.data.split(":")[2])
-    await state.set_state(EditTimezoneFSM.timezone)
-    await state.update_data(student_id=student_id)
-    await callback.message.edit_text(
-        "Выберите новый <b>часовой пояс ученика</b>:",
-        parse_mode="HTML",
-        reply_markup=timezone_picker_kb(prefix="edit_tz", cancel_cb=f"tut:st:{student_id}"),
-    )
-    await callback.answer()
-
-
-@router.callback_query(EditTimezoneFSM.timezone, F.data.startswith("edit_tz:pick:"))
-async def edit_tz_pick(
-    callback: CallbackQuery,
-    state: FSMContext,
-    session: AsyncSession,
-    bot: Bot,
-) -> None:
-    tz_name = callback.data.split(":", 2)[2]
-    data = await state.get_data()
-    await state.clear()
-    student = await get_student_by_id(session, data["student_id"])
-    if student is None:
-        await callback.answer("Ученик не найден", show_alert=True)
-        return
-    student.timezone = tz_name
-    await session.flush()
-    text = await _render_student_card(bot, student)
-    await callback.message.edit_text(
-        text, parse_mode="HTML", disable_web_page_preview=True, reply_markup=student_card_kb(student)
-    )
-    await callback.answer("Часовой пояс обновлён")
-
-
-@router.callback_query(EditTimezoneFSM.timezone, F.data == "edit_tz:custom")
-async def edit_tz_custom(callback: CallbackQuery) -> None:
-    await callback.message.answer(
-        "Введите часовой пояс (например, <code>МСК+3</code>, <code>UTC+5</code> или <code>Asia/Almaty</code>):",
-        parse_mode="HTML",
-        reply_markup=cancel_reply_kb(),
-    )
-    await callback.answer()
-
-
-@router.message(EditTimezoneFSM.timezone)
-async def edit_tz_msg(
-    message: Message,
-    state: FSMContext,
-    session: AsyncSession,
-    bot: Bot,
-) -> None:
-    try:
-        tz_name = parse_timezone_input(message.text or "")
-    except ValueError:
-        await message.answer(
-            "Не удалось распознать часовой пояс. Попробуйте <code>МСК+2</code>, <code>UTC+5</code> или <code>Europe/Minsk</code>:",
-            parse_mode="HTML",
-        )
-        return
-
-    data = await state.get_data()
-    await state.clear()
-    student = await get_student_by_id(session, data["student_id"])
-    if student is None:
-        await message.answer("Ученик не найден.", reply_markup=tutor_main_menu())
-        return
-    student.timezone = tz_name
-    await session.flush()
-    await message.answer("✅ Часовой пояс обновлён.", reply_markup=tutor_main_menu())
-    text = await _render_student_card(bot, student)
-    await message.answer(text, parse_mode="HTML", disable_web_page_preview=True, reply_markup=student_card_kb(student))
 
 
 @router.callback_query(F.data.startswith("tut:st_board:"))

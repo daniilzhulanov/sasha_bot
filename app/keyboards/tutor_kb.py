@@ -53,7 +53,6 @@ def student_card_kb(student: Student) -> InlineKeyboardMarkup:
     rows.append(
         [
             InlineKeyboardButton(text="✏️ Доска", callback_data=f"tut:st_board:{student.id}"),
-            InlineKeyboardButton(text="🕐 Часовой пояс", callback_data=f"tut:st_tz:{student.id}"),
             InlineKeyboardButton(text="⚖️ Баланс ±", callback_data=f"tut:st_adj:{student.id}"),
         ]
     )
@@ -121,14 +120,20 @@ def stats_period_kb(active_period: str) -> InlineKeyboardMarkup:
 
 
 def timezone_picker_kb(prefix: str, cancel_cb: str = "tut:st_list") -> InlineKeyboardMarkup:
-    rows: list[list[InlineKeyboardButton]] = []
-    for i in range(0, len(POPULAR_TIMEZONES), 2):
-        row = []
-        for label, iana in POPULAR_TIMEZONES[i : i + 2]:
-            row.append(InlineKeyboardButton(text=label, callback_data=f"{prefix}:pick:{iana}"))
-        rows.append(row)
-    rows.append([InlineKeyboardButton(text="⌨️ Ввести вручную", callback_data=f"{prefix}:custom")])
-    rows.append([InlineKeyboardButton(text="❌ Отмена", callback_data=cancel_cb)])
+    # POPULAR_TIMEZONES: [-3, -2, -1], [0], [+1..+3], [+4..+6], [+7..+9]
+    neg = [InlineKeyboardButton(text=lbl, callback_data=f"{prefix}:pick:{iana}") for lbl, iana in POPULAR_TIMEZONES[:3]]
+    msk = [InlineKeyboardButton(text=POPULAR_TIMEZONES[3][0], callback_data=f"{prefix}:pick:{POPULAR_TIMEZONES[3][1]}")]
+    pos1 = [InlineKeyboardButton(text=lbl, callback_data=f"{prefix}:pick:{iana}") for lbl, iana in POPULAR_TIMEZONES[4:7]]
+    pos2 = [InlineKeyboardButton(text=lbl, callback_data=f"{prefix}:pick:{iana}") for lbl, iana in POPULAR_TIMEZONES[7:10]]
+    pos3 = [InlineKeyboardButton(text=lbl, callback_data=f"{prefix}:pick:{iana}") for lbl, iana in POPULAR_TIMEZONES[10:13]]
+    rows = [
+        neg,
+        msk,
+        pos1,
+        pos2,
+        pos3,
+        [InlineKeyboardButton(text="❌ Отмена", callback_data=cancel_cb)],
+    ]
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
