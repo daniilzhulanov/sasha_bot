@@ -46,7 +46,7 @@ async def generate_lessons_for_rule(
     session: AsyncSession,
     rule: ScheduleRule,
     tutor_tz: str,
-    horizon_days: int = 60,
+    horizon_days: int = 180,
 ) -> list[Lesson]:
     """Generate upcoming planned lessons for an active schedule rule without duplicates."""
     if not rule.is_active:
@@ -98,7 +98,7 @@ async def generate_lessons_for_rule(
 async def sync_all_active_rules(
     session: AsyncSession,
     tutor_tz: str,
-    horizon_days: int = 60,
+    horizon_days: int = 180,
 ) -> int:
     """Ensure all active recurring rules have lessons generated for the next `horizon_days`."""
     stmt = (
@@ -171,7 +171,7 @@ async def update_rule_and_regenerate(
     tutor_tz: str,
     new_weekdays: str | None = None,
     new_start_time: str | None = None,
-    horizon_days: int = 60,
+    horizon_days: int = 180,
 ) -> list[Lesson]:
     """Update a recurring rule's weekday/time and regenerate all future planned lessons."""
     if new_weekdays is not None:

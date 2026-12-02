@@ -197,7 +197,7 @@ async def run_daily_schedule_sync(
 ) -> None:
     """Keep recurring lessons populated 60 days ahead."""
     async with session_factory() as session:
-        created = await sync_all_active_rules(session, settings.timezone, horizon_days=60)
+        created = await sync_all_active_rules(session, settings.timezone, horizon_days=180)
         await session.commit()
         if created:
             logger.info("Daily schedule sync created %d lessons", created)

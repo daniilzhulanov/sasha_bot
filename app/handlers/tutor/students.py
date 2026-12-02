@@ -603,11 +603,11 @@ async def rule_edit_time_save(
         tutor_tz=settings.timezone,
         new_weekdays=new_wds,
         new_start_time=new_time,
-        horizon_days=60,
+        horizon_days=180,
     )
     await message.answer(
         f"✅ Правило обновлено! Новое время: <b>{new_time}</b>.\n"
-        f"Перенесено будущих занятий на ближайшие 60 дней: <b>{len(created)}</b>.",
+        f"Перенесено будущих занятий на ближайшие 6 месяцев: <b>{len(created)}</b>.",
         parse_mode="HTML",
         reply_markup=tutor_main_menu(),
     )

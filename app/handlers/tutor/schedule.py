@@ -647,14 +647,14 @@ async def sched_add_finish(
             )
             session.add(rule)
             await session.flush()
-            created = await generate_lessons_for_rule(session, rule, settings.timezone, horizon_days=60)
+            created = await generate_lessons_for_rule(session, rule, settings.timezone, horizon_days=180)
             total_created += len(created)
             summary_parts.append(f"{WEEKDAY_SHORT_RU[int(wd_str)]} в {time_str}")
 
         await callback.message.answer(
             "✅ Регулярное расписание создано ("
             + ", ".join(summary_parts)
-            + f")!\nЗапланировано занятий на ближайшие 60 дней: <b>{total_created}</b>.",
+            + f")!\nЗапланировано занятий на ближайшие 6 месяцев: <b>{total_created}</b>.",
             parse_mode="HTML",
             reply_markup=tutor_main_menu(),
         )
@@ -673,9 +673,9 @@ async def sched_add_finish(
         )
         session.add(rule)
         await session.flush()
-        created = await generate_lessons_for_rule(session, rule, settings.timezone, horizon_days=60)
+        created = await generate_lessons_for_rule(session, rule, settings.timezone, horizon_days=180)
         await callback.message.answer(
-            f"✅ Регулярное правило создано! Запланировано занятий на ближайшие 60 дней: <b>{len(created)}</b>.",
+            f"✅ Регулярное правило создано! Запланировано занятий на ближайшие 6 месяцев: <b>{len(created)}</b>.",
             parse_mode="HTML",
             reply_markup=tutor_main_menu(),
         )
