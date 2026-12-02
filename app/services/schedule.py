@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database.models import Lesson, ScheduleRule, Student
@@ -163,4 +163,30 @@ async def reschedule_lesson(
     session.add(new_lesson)
     await session.flush()
     return new_lesson
+
+
+async def update_rule_and_regenerate(
+    session: AsyncSession,
+    rule: ScheduleRule,
+    tutor_tz: str,
+    new_weekdays: str | None = None,
+    new_start_time: str | None = None,
+    horizon_days: int = 60,
+) -> list[Lesson]:
+    """Update a recurring rule's weekday/time and regenerate all future planned lessons."""
+    if new_weekdays is not None:
+        rule.weekdays = new_weekdays
+    if new_start_time is not None:
+        rule.start_time = new_start_time
+
+    now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
+    await session.execute(
+        delete(Lesson).where(
+            Lesson.rule_id == rule.id,
+            Lesson.status == "planned",
+            Lesson.scheduled_at >= now_utc,
+        )
+    )
+    await session.flush()
+    return await generate_lessons_for_rule(session, rule, tutor_tz, horizon_days=horizon_days)
 

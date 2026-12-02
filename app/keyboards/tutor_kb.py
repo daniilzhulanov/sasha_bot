@@ -191,11 +191,6 @@ def lesson_card_kb(lesson: Lesson) -> InlineKeyboardMarkup:
                 InlineKeyboardButton(text="📅 Перенести", callback_data=f"tut:ls_resched:{lesson.id}"),
             ]
         )
-        rows.append(
-            [
-                InlineKeyboardButton(text="📝 Тема / ДЗ", callback_data=f"tut:ls_topic:{lesson.id}"),
-            ]
-        )
     rows.append([InlineKeyboardButton(text="👤 Карточка ученика", callback_data=f"tut:st:{lesson.student_id}")])
     rows.append([InlineKeyboardButton(text="⬅️ К календарю", callback_data="tut:cal:open")])
     return InlineKeyboardMarkup(inline_keyboard=rows)
@@ -314,7 +309,7 @@ def student_schedule_edit_kb(
         else:
             desc = f"Каждые {rule.interval_days} дн. {rule.start_time}"
         rows.append(
-            [InlineKeyboardButton(text=f"🗑 Удалить правило: {desc}", callback_data=f"tut:rule_del:{rule.id}:{student_id}")]
+            [InlineKeyboardButton(text=f"🔁 Правило: {desc}", callback_data=f"tut:rule:{rule.id}:{student_id}")]
         )
 
     for ls in lessons:
@@ -329,6 +324,35 @@ def student_schedule_edit_kb(
 
     rows.append([InlineKeyboardButton(text="⬅️ Назад к расписанию", callback_data=f"tut:st_sched:{student_id}")])
     return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def rule_card_kb(rule_id: int, student_id: int) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [InlineKeyboardButton(text="📅 Перенести правило (день / время)", callback_data=f"tut:rule_edit:{rule_id}:{student_id}")],
+            [InlineKeyboardButton(text="🗑 Удалить правило", callback_data=f"tut:rule_del:{rule_id}:{student_id}")],
+            [InlineKeyboardButton(text="⬅️ Назад", callback_data=f"tut:st_sched_edit:{student_id}")],
+        ]
+    )
+
+
+def rule_edit_weekday_kb(rule_id: int, student_id: int) -> InlineKeyboardMarkup:
+    row1 = [
+        InlineKeyboardButton(text=WEEKDAY_SHORT_RU[i], callback_data=f"rule_ed:wd:{i}")
+        for i in range(4)
+    ]
+    row2 = [
+        InlineKeyboardButton(text=WEEKDAY_SHORT_RU[i], callback_data=f"rule_ed:wd:{i}")
+        for i in range(4, 7)
+    ]
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            row1,
+            row2,
+            [InlineKeyboardButton(text="⏭ Оставить текущий день", callback_data="rule_ed:keep_wd")],
+            [InlineKeyboardButton(text="❌ Отмена", callback_data=f"tut:rule:{rule_id}:{student_id}")],
+        ]
+    )
 
 
 def tutor_settings_kb(auto_pay_remind: bool) -> InlineKeyboardMarkup:

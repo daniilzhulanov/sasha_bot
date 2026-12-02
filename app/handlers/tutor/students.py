@@ -7,7 +7,7 @@ from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMar
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import Settings
-from app.database.models import Student
+from app.database.models import ScheduleRule, Student
 from app.database.repo import (
     create_student,
     deactivate_rule_and_future_lessons,
@@ -19,6 +19,8 @@ from app.database.repo import (
 )
 from app.keyboards.common import cancel_reply_kb, tutor_main_menu
 from app.keyboards.tutor_kb import (
+    rule_card_kb,
+    rule_edit_weekday_kb,
     student_card_kb,
     student_more_settings_kb,
     student_schedule_edit_kb,
@@ -27,7 +29,8 @@ from app.keyboards.tutor_kb import (
     timezone_picker_kb,
 )
 from app.services.billing import adjust_balance, format_lessons_word
-from app.utils.time import format_dt, format_tz_label
+from app.services.schedule import update_rule_and_regenerate
+from app.utils.time import WEEKDAY_SHORT_RU, format_dt, format_tz_label, parse_hhmm
 
 router = Router(name="tutor_students")
 
@@ -45,6 +48,11 @@ class EditBoardFSM(StatesGroup):
 class AdjustBalanceFSM(StatesGroup):
     delta = State()
     comment = State()
+
+
+class RuleEditFSM(StatesGroup):
+    picking_weekday = State()
+    entering_time = State()
 
 
 async def _render_student_card(bot: Bot, student: Student) -> str:
@@ -480,6 +488,129 @@ async def student_schedule_edit_cb(
         reply_markup=student_schedule_edit_kb(student_id, rules, lessons, settings.timezone),
     )
     await callback.answer()
+
+
+@router.callback_query(F.data.startswith("tut:rule:"))
+async def rule_card_cb(callback: CallbackQuery, session: AsyncSession) -> None:
+    _, _, rule_id_str, student_id_str = callback.data.split(":")
+    rule_id = int(rule_id_str)
+    student_id = int(student_id_str)
+    rule = await session.get(ScheduleRule, rule_id)
+    if rule is None or not rule.is_active:
+        await callback.answer("Правило не найдено", show_alert=True)
+        return
+
+    if rule.recurrence_type == "weekly":
+        wds = ", ".join(WEEKDAY_SHORT_RU[int(x)] for x in (rule.weekdays or "").split(",") if x)
+        desc = f"Еженедельно ({wds})"
+    elif rule.recurrence_type == "biweekly":
+        wds = ", ".join(WEEKDAY_SHORT_RU[int(x)] for x in (rule.weekdays or "").split(",") if x)
+        desc = f"Раз в 2 недели ({wds})"
+    else:
+        desc = f"Каждые {rule.interval_days} дн."
+
+    await callback.message.edit_text(
+        f"🔁 <b>Регулярное правило</b>\n"
+        f"📅 Периодичность: {desc}\n"
+        f"🕒 Время: {rule.start_time} ({rule.duration_minutes} мин)\n\n"
+        "Вы можете разом перенести все будущие уроки по этому правилу или удалить его:",
+        parse_mode="HTML",
+        reply_markup=rule_card_kb(rule_id, student_id),
+    )
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("tut:rule_edit:"))
+async def rule_edit_start_cb(callback: CallbackQuery, session: AsyncSession, state: FSMContext) -> None:
+    _, _, rule_id_str, student_id_str = callback.data.split(":")
+    rule_id = int(rule_id_str)
+    student_id = int(student_id_str)
+    rule = await session.get(ScheduleRule, rule_id)
+    if rule is None or not rule.is_active:
+        await callback.answer("Правило не найдено", show_alert=True)
+        return
+
+    await state.update_data(rule_id=rule_id, student_id=student_id, new_weekdays=rule.weekdays)
+    if rule.recurrence_type in ("weekly", "biweekly"):
+        await state.set_state(RuleEditFSM.picking_weekday)
+        await callback.message.edit_text(
+            "📅 Выберите <b>новый день недели</b> для этого правила (или оставьте текущий):",
+            parse_mode="HTML",
+            reply_markup=rule_edit_weekday_kb(rule_id, student_id),
+        )
+    else:
+        await state.set_state(RuleEditFSM.entering_time)
+        await callback.message.answer(
+            f"Введите <b>новое время</b> начала в формате <code>ЧЧ:ММ</code> (сейчас {rule.start_time}):",
+            parse_mode="HTML",
+            reply_markup=cancel_reply_kb(),
+        )
+    await callback.answer()
+
+
+@router.callback_query(RuleEditFSM.picking_weekday, F.data.startswith("rule_ed:wd:"))
+async def rule_edit_wd_pick(callback: CallbackQuery, state: FSMContext) -> None:
+    wd = callback.data.split(":")[2]
+    await state.update_data(new_weekdays=wd)
+    await state.set_state(RuleEditFSM.entering_time)
+    await callback.message.answer(
+        f"Выбран день: <b>{WEEKDAY_SHORT_RU[int(wd)]}</b>.\n"
+        "Введите <b>новое время</b> начала в формате <code>ЧЧ:ММ</code> (например, <code>18:30</code>):",
+        parse_mode="HTML",
+        reply_markup=cancel_reply_kb(),
+    )
+    await callback.answer()
+
+
+@router.callback_query(RuleEditFSM.picking_weekday, F.data == "rule_ed:keep_wd")
+async def rule_edit_wd_keep(callback: CallbackQuery, state: FSMContext) -> None:
+    await state.set_state(RuleEditFSM.entering_time)
+    await callback.message.answer(
+        "Введите <b>новое время</b> начала в формате <code>ЧЧ:ММ</code> (например, <code>18:30</code>):",
+        parse_mode="HTML",
+        reply_markup=cancel_reply_kb(),
+    )
+    await callback.answer()
+
+
+@router.message(RuleEditFSM.entering_time)
+async def rule_edit_time_save(
+    message: Message,
+    state: FSMContext,
+    session: AsyncSession,
+    settings: Settings,
+) -> None:
+    try:
+        t_start = parse_hhmm(message.text or "")
+    except ValueError:
+        await message.answer("Введите время в формате <code>ЧЧ:ММ</code>, например <code>18:00</code>:", parse_mode="HTML")
+        return
+
+    data = await state.get_data()
+    await state.clear()
+
+    rule = await session.get(ScheduleRule, data["rule_id"])
+    student_id: int = data["student_id"]
+    if rule is None or not rule.is_active:
+        await message.answer("Правило не найдено.", reply_markup=tutor_main_menu())
+        return
+
+    new_time = t_start.strftime("%H:%M")
+    new_wds = data.get("new_weekdays")
+    created = await update_rule_and_regenerate(
+        session,
+        rule,
+        tutor_tz=settings.timezone,
+        new_weekdays=new_wds,
+        new_start_time=new_time,
+        horizon_days=60,
+    )
+    await message.answer(
+        f"✅ Правило обновлено! Новое время: <b>{new_time}</b>.\n"
+        f"Перенесено будущих занятий на ближайшие 60 дней: <b>{len(created)}</b>.",
+        parse_mode="HTML",
+        reply_markup=tutor_main_menu(),
+    )
 
 
 @router.callback_query(F.data.startswith("tut:rule_del:"))
