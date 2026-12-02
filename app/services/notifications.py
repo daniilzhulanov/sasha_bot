@@ -84,7 +84,7 @@ async def run_notification_tick(
     async with session_factory() as session:
         tutor_cfg = await get_or_create_tutor_settings(session)
         remind_before = timedelta(minutes=tutor_cfg.reminder_minutes_before)
-        remind_window_end = now_utc + remind_before
+        remind_window_end = now_utc + remind_before + timedelta(seconds=30)
 
         # 1. Pre-lesson reminders (planned lessons starting within `reminder_minutes_before`)
         stmt_pre = (

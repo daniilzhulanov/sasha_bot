@@ -58,7 +58,7 @@ async def main() -> None:
     scheduler = AsyncIOScheduler(timezone=settings.tz)
     scheduler.add_job(
         run_notification_tick,
-        trigger=IntervalTrigger(seconds=60),
+        trigger=IntervalTrigger(seconds=30),
         args=[bot, session_factory, settings],
         id="notification_tick",
         replace_existing=True,
