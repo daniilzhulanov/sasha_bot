@@ -1,0 +1,29 @@
+# Секреты и окружение
+.env
+.env.*
+!.env.example
+
+# Данные и база (сохраняются локально и на сервере, не попадают в git)
+data/
+*.db
+*.db-journal
+*.sqlite
+*.sqlite3
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# IDE / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+

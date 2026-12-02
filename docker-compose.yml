@@ -1,0 +1,11 @@
+services:
+  bot:
+    build: .
+    container_name: sashabot
+    restart: unless-stopped
+    env_file:
+      - .env
+    volumes:
+      # Папка data хранит SQLite БД на хосте — данные не потеряются при обновлении кода и пересборке контейнера
+      - ./data:/app/data
+
