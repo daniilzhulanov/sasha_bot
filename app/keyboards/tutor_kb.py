@@ -99,7 +99,24 @@ def payments_menu_kb(low_balance_students: list[Student]) -> InlineKeyboardMarku
             ]
         )
     rows.append([InlineKeyboardButton(text="👥 Выбрать любого ученика", callback_data="tut:st_list")])
+    rows.append([InlineKeyboardButton(text="📊 Статистика", callback_data="tut:stats:month")])
     return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def stats_period_kb(active_period: str) -> InlineKeyboardMarkup:
+    periods = [
+        ("week", "За 7 дней"),
+        ("month", "За 30 дней"),
+        ("all", "За всё время"),
+    ]
+    buttons = [
+        InlineKeyboardButton(
+            text=f"• {label}" if key == active_period else label,
+            callback_data=f"tut:stats:{key}",
+        )
+        for key, label in periods
+    ]
+    return InlineKeyboardMarkup(inline_keyboard=[buttons])
 
 
 def schedule_root_kb() -> InlineKeyboardMarkup:

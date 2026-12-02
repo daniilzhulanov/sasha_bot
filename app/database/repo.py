@@ -4,7 +4,7 @@ import secrets
 from datetime import datetime, timezone
 from typing import Optional, Sequence
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -168,4 +168,68 @@ async def deactivate_rule_and_future_lessons(session: AsyncSession, rule_id: int
         lesson.status = "cancelled"
     await session.flush()
     return len(lessons)
+
+
+async def get_tutor_statistics(
+    session: AsyncSession,
+    since_utc: Optional[datetime] = None,
+) -> dict[str, int]:
+    """Aggregate lesson and transaction statistics for the tutor."""
+    now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
+
+    # Lessons by status within period (for completed/cancelled/rescheduled)
+    lesson_stmt = select(Lesson.status, func.count(Lesson.id)).group_by(Lesson.status)
+    if since_utc is not None:
+        lesson_stmt = lesson_stmt.where(Lesson.scheduled_at >= since_utc, Lesson.scheduled_at <= now_utc)
+    else:
+        lesson_stmt = lesson_stmt.where(Lesson.status != "planned")
+    lesson_rows = (await session.execute(lesson_stmt)).all()
+    lesson_counts = {status: cnt for status, cnt in lesson_rows}
+
+    planned_stmt = select(func.count(Lesson.id)).where(
+        Lesson.status == "planned", Lesson.scheduled_at >= now_utc
+    )
+    planned_upcoming = (await session.execute(planned_stmt)).scalar() or 0
+
+    # Transactions within period
+    tx_stmt = select(
+        Transaction.tx_type,
+        func.count(Transaction.id),
+        func.coalesce(func.sum(Transaction.lessons_delta), 0),
+        func.coalesce(func.sum(Transaction.amount), 0),
+    ).group_by(Transaction.tx_type)
+    if since_utc is not None:
+        tx_stmt = tx_stmt.where(Transaction.created_at >= since_utc)
+    tx_rows = (await session.execute(tx_stmt)).all()
+    tx_map = {
+        tx_type: {"count": cnt, "lessons": int(lessons_sum), "amount": int(amount_sum)}
+        for tx_type, cnt, lessons_sum, amount_sum in tx_rows
+    }
+
+    # Active students & total remaining balance
+    st_stmt = select(
+        func.count(Student.id),
+        func.coalesce(func.sum(Student.lesson_balance), 0),
+    ).where(Student.is_archived.is_(False))
+    active_students, total_balance = (await session.execute(st_stmt)).one()
+
+    pay = tx_map.get("payment", {"count": 0, "lessons": 0, "amount": 0})
+    ded = tx_map.get("lesson_deduction", {"count": 0, "lessons": 0, "amount": 0})
+    adj = tx_map.get("manual_adjustment", {"count": 0, "lessons": 0, "amount": 0})
+
+    return {
+        "completed": lesson_counts.get("completed", 0),
+        "cancelled": lesson_counts.get("cancelled", 0),
+        "rescheduled": lesson_counts.get("rescheduled", 0),
+        "planned_upcoming": int(planned_upcoming),
+        "pay_count": pay["count"],
+        "pay_lessons": pay["lessons"],
+        "pay_amount": pay["amount"],
+        "ded_count": ded["count"],
+        "ded_lessons": abs(ded["lessons"]),
+        "adj_count": adj["count"],
+        "adj_lessons": adj["lessons"],
+        "active_students": int(active_students or 0),
+        "total_balance": int(total_balance or 0),
+    }
 

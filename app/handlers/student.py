@@ -117,9 +117,8 @@ async def student_history_cb(
     for tx in txs:
         sign = "+" if tx.lessons_delta > 0 else ""
         dt_str = format_dt(tx.created_at, st.timezone)
-        amount_part = f" ({tx.amount} ₽)" if tx.amount else ""
         comment_part = f" — {tx.comment}" if tx.comment else ""
-        lines.append(f"• {dt_str}: <b>{sign}{tx.lessons_delta} ур.</b>{amount_part}{comment_part}")
+        lines.append(f"• {dt_str}: <b>{sign}{tx.lessons_delta} ур.</b>{comment_part}")
 
     await callback.message.edit_text(
         "\n".join(lines),
@@ -148,4 +147,15 @@ async def student_board(
         parse_mode="HTML",
         reply_markup=student_board_kb(st.board_url),
     )
+
+
+@router.message(F.text == "📌 Правила")
+async def student_rules(
+    message: Message,
+    role: str,
+    student: Optional[Student],
+) -> None:
+    if _require_student(role, student) is None:
+        return
+    await message.answer(CANCELLATION_RULES_TEXT, parse_mode="HTML")
 

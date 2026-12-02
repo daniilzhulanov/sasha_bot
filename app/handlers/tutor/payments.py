@@ -68,7 +68,7 @@ async def payment_quick_count_cb(callback: CallbackQuery, state: FSMContext) -> 
     await state.update_data(student_id=student_id, lessons_count=count)
     await callback.message.answer(
         f"Выбрано уроков: <b>+{count}</b>.\n"
-        "Введите <b>сумму оплаты</b> в рублях (или <code>-</code> чтобы пропустить):",
+        "Введите <b>сумму оплаты</b> в BYN (бунах) (или <code>-</code> чтобы пропустить):",
         parse_mode="HTML",
         reply_markup=cancel_reply_kb(),
     )
@@ -101,7 +101,7 @@ async def payment_custom_count_msg(message: Message, state: FSMContext) -> None:
     await state.set_state(PaymentFSM.amount)
     await message.answer(
         f"Выбрано уроков: <b>+{count}</b>.\n"
-        "Введите <b>сумму оплаты</b> в рублях (или <code>-</code> чтобы пропустить):",
+        "Введите <b>сумму оплаты</b> в BYN (бунах) (или <code>-</code> чтобы пропустить):",
         parse_mode="HTML",
     )
 
@@ -146,7 +146,7 @@ async def payment_finish_msg(
     await add_payment(session, student, lessons_count, amount=amount, comment=comment)
 
     balance_str = format_lessons_word(student.lesson_balance)
-    amount_line = f"\nСумма: {amount} ₽" if amount else ""
+    amount_line = f"\nСумма: {amount} BYN" if amount else ""
     await message.answer(
         f"✅ Оплата внесена для <b>{student.full_name}</b>: +{lessons_count} ур.{amount_line}\n"
         f"Новый баланс: <b>{balance_str}</b>",

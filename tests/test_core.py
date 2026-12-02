@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database.engine import Base, create_engine, create_session_factory
 from app.database.models import Lesson, ScheduleRule
-from app.database.repo import create_student
+from app.database.repo import create_student, get_tutor_statistics
 from app.services.billing import add_payment, adjust_balance, format_lessons_word
 from app.services.schedule import (
     cancel_lesson,
@@ -99,6 +99,19 @@ async def test_billing_and_lesson_lifecycle(session: AsyncSession) -> None:
 
     await adjust_balance(session, student, -1, comment="Корректировка")
     assert student.lesson_balance == 1
+
+    stats = await get_tutor_statistics(session)
+    assert stats["completed"] == 1
+    assert stats["cancelled"] == 1
+    assert stats["rescheduled"] == 1
+    assert stats["planned_upcoming"] == 1
+    assert stats["pay_count"] == 1
+    assert stats["pay_lessons"] == 4
+    assert stats["pay_amount"] == 6000
+    assert stats["ded_count"] == 2
+    assert stats["adj_count"] == 1
+    assert stats["active_students"] == 1
+    assert stats["total_balance"] == 1
 
 
 @pytest.mark.asyncio

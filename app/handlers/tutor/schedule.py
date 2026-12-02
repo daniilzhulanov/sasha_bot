@@ -33,7 +33,7 @@ from app.services.schedule import (
     generate_lessons_for_rule,
     reschedule_lesson,
 )
-from app.utils.time import format_dt, from_utc_naive, parse_hhmm, to_utc_naive
+from app.utils.time import WEEKDAY_SHORT_RU, format_dt, from_utc_naive, parse_hhmm, to_utc_naive
 
 router = Router(name="tutor_schedule")
 
@@ -535,12 +535,15 @@ async def sched_add_toggle_wd(callback: CallbackQuery, state: FSMContext) -> Non
 @router.callback_query(ScheduleAddFSM.picking_weekdays, F.data == "sched_add:wd_done")
 async def sched_add_wd_done(callback: CallbackQuery, state: FSMContext) -> None:
     data = await state.get_data()
-    if not data.get("weekdays"):
+    selected_wds = sorted(data.get("weekdays", []))
+    if not selected_wds:
         await callback.answer("Выберите хотя бы один день недели", show_alert=True)
         return
+    await state.update_data(wd_queue=selected_wds, wd_times={})
     await state.set_state(ScheduleAddFSM.entering_time)
+    first_day_name = WEEKDAY_SHORT_RU[selected_wds[0]]
     await callback.message.answer(
-        "Введите время начала занятий в формате <code>ЧЧ:ММ</code> (например, <code>18:00</code>):",
+        f"Введите время начала для <b>{first_day_name}</b> в формате <code>ЧЧ:ММ</code> (например, <code>18:00</code>):",
         parse_mode="HTML",
         reply_markup=cancel_reply_kb(),
     )
@@ -574,7 +577,23 @@ async def sched_add_time_msg(message: Message, state: FSMContext) -> None:
         await message.answer("Введите время в формате <code>ЧЧ:ММ</code>, например <code>18:00</code>:", parse_mode="HTML")
         return
 
-    await state.update_data(start_time=t_start.strftime("%H:%M"))
+    data = await state.get_data()
+    wd_queue: list[int] = list(data.get("wd_queue") or [])
+    if wd_queue:
+        cur_wd = wd_queue.pop(0)
+        wd_times: dict[str, str] = dict(data.get("wd_times") or {})
+        wd_times[str(cur_wd)] = t_start.strftime("%H:%M")
+        await state.update_data(wd_queue=wd_queue, wd_times=wd_times)
+        if wd_queue:
+            next_day_name = WEEKDAY_SHORT_RU[wd_queue[0]]
+            await message.answer(
+                f"Введите время начала для <b>{next_day_name}</b> в формате <code>ЧЧ:ММ</code> (например, <code>18:00</code>):",
+                parse_mode="HTML",
+            )
+            return
+    else:
+        await state.update_data(start_time=t_start.strftime("%H:%M"))
+
     await state.set_state(ScheduleAddFSM.picking_duration)
     await message.answer("Выберите длительность занятия:", reply_markup=duration_picker_kb())
 
@@ -592,10 +611,9 @@ async def sched_add_finish(
 
     student_id: int = data["student_id"]
     rec_type: str = data["recurrence_type"]
-    start_time_str: str = data["start_time"]
-    t_start = parse_hhmm(start_time_str)
 
     if rec_type == "once":
+        t_start = parse_hhmm(data["start_time"])
         chosen = date.fromisoformat(data["chosen_date"])
         utc_dt = to_utc_naive(datetime.combine(chosen, t_start), settings.timezone)
         lesson = Lesson(
@@ -611,13 +629,42 @@ async def sched_add_finish(
             parse_mode="HTML",
             reply_markup=tutor_main_menu(),
         )
+    elif rec_type in ("weekly", "biweekly") and data.get("wd_times"):
+        today_local = datetime.now(ZoneInfo(settings.timezone)).date()
+        wd_times: dict[str, str] = data["wd_times"]
+        total_created = 0
+        summary_parts: list[str] = []
+        for wd_str in sorted(wd_times.keys(), key=int):
+            time_str = wd_times[wd_str]
+            rule = ScheduleRule(
+                student_id=student_id,
+                recurrence_type=rec_type,
+                weekdays=wd_str,
+                start_time=time_str,
+                duration_minutes=duration,
+                start_date=today_local,
+                is_active=True,
+            )
+            session.add(rule)
+            await session.flush()
+            created = await generate_lessons_for_rule(session, rule, settings.timezone, horizon_days=60)
+            total_created += len(created)
+            summary_parts.append(f"{WEEKDAY_SHORT_RU[int(wd_str)]} в {time_str}")
+
+        await callback.message.answer(
+            "✅ Регулярное расписание создано ("
+            + ", ".join(summary_parts)
+            + f")!\nЗапланировано занятий на ближайшие 60 дней: <b>{total_created}</b>.",
+            parse_mode="HTML",
+            reply_markup=tutor_main_menu(),
+        )
     else:
         today_local = datetime.now(ZoneInfo(settings.timezone)).date()
-        weekdays_str = ",".join(str(x) for x in data.get("weekdays", [])) or None
+        start_time_str: str = data["start_time"]
         rule = ScheduleRule(
             student_id=student_id,
             recurrence_type=rec_type,
-            weekdays=weekdays_str,
+            weekdays=None,
             interval_days=data.get("interval_days"),
             start_time=start_time_str,
             duration_minutes=duration,

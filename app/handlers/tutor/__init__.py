@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from aiogram import Router
 
-from app.handlers.tutor import payments, schedule, settings, students
+from app.handlers.tutor import payments, schedule, settings, stats, students
 from app.handlers.tutor.filters import IsTutorFilter
 
 tutor_router = Router(name="tutor")
@@ -12,5 +12,6 @@ tutor_router.callback_query.filter(IsTutorFilter())
 tutor_router.include_router(students.router)
 tutor_router.include_router(payments.router)
 tutor_router.include_router(schedule.router)
+tutor_router.include_router(stats.router)
 tutor_router.include_router(settings.router)
 

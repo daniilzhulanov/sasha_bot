@@ -27,7 +27,6 @@ router = Router(name="tutor_students")
 
 class AddStudentFSM(StatesGroup):
     full_name = State()
-    subject = State()
     board_url = State()
 
 
@@ -45,10 +44,8 @@ async def _render_student_card(bot: Bot, student: Student) -> str:
     invite_link = f"https://t.me/{me.username}?start=inv_{student.invite_token}"
     tg_status = "✅ Подключён" if student.telegram_id else "⏳ Ещё не перешёл по ссылке"
     board_line = student.board_url or "не прикреплена"
-    subject_line = student.subject or "не указан"
     return (
         f"👤 <b>{student.full_name}</b>\n"
-        f"📚 Предмет: {subject_line}\n"
         f"🎟 Баланс: <b>{format_lessons_word(student.lesson_balance)}</b>\n"
         f"🔗 Доска: {board_line}\n"
         f"📱 Telegram: {tg_status}\n\n"
@@ -116,15 +113,6 @@ async def add_student_name(message: Message, state: FSMContext) -> None:
         await message.answer("Введите непустое имя:")
         return
     await state.update_data(full_name=name)
-    await state.set_state(AddStudentFSM.subject)
-    await message.answer("Введите <b>предмет / заметку</b> (или отправьте <code>-</code> чтобы пропустить):", parse_mode="HTML")
-
-
-@router.message(AddStudentFSM.subject)
-async def add_student_subject(message: Message, state: FSMContext) -> None:
-    raw = (message.text or "").strip()
-    subject = None if raw in ("-", "") else raw
-    await state.update_data(subject=subject)
     await state.set_state(AddStudentFSM.board_url)
     await message.answer(
         "Отправьте <b>ссылку на доску</b> (Miro, Sboard, Excalidraw и т.д.) или <code>-</code> чтобы пропустить:",
@@ -293,7 +281,7 @@ async def student_history_cb(callback: CallbackQuery, session: AsyncSession, set
         for tx in txs:
             sign = "+" if tx.lessons_delta > 0 else ""
             dt_str = format_dt(tx.created_at, settings.timezone)
-            amount_part = f" ({tx.amount} ₽)" if tx.amount else ""
+            amount_part = f" ({tx.amount} BYN)" if tx.amount else ""
             comment_part = f" — {tx.comment}" if tx.comment else ""
             lines.append(f"• {dt_str}: <b>{sign}{tx.lessons_delta} ур.</b>{amount_part}{comment_part}")
         body = "\n".join(lines)
